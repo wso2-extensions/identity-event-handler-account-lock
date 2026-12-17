@@ -402,22 +402,32 @@ public class AccountLockHandler extends AbstractEventHandler implements Identity
                 return true;
             }
 
+            boolean isAuthenticationFrameworkFlow = false;
+            if (IdentityUtil.threadLocalProperties.get().get(
+                    FrameworkConstants.AUTHENTICATION_FRAMEWORK_FLOW) != null) {
+                isAuthenticationFrameworkFlow = (boolean) IdentityUtil.threadLocalProperties.get().get(
+                        FrameworkConstants.AUTHENTICATION_FRAMEWORK_FLOW);
+            }
             newClaims.put(AccountConstants.FAILED_LOGIN_ATTEMPTS_BEFORE_SUCCESS_CLAIM,
                     String.valueOf(currentFailedAttempts + (currentFailedLoginLockouts * maximumFailedAttempts)));
-            if (isUserUnlockable(userName, userStoreManager, currentFailedAttempts, unlockTime, accountLockClaim)) {
+            boolean isUserUnlockable = isUserUnlockable(userName, userStoreManager, currentFailedAttempts, unlockTime,
+                    accountLockClaim);
+            if (isUserUnlockable) {
                 newClaims.put(failedAttemptsClaim, "0");
                 newClaims.put(ACCOUNT_UNLOCK_TIME_CLAIM, "0");
                 newClaims.put(ACCOUNT_LOCKED_CLAIM, Boolean.FALSE.toString());
-                boolean isAuthenticationFrameworkFlow = false;
-                if (IdentityUtil.threadLocalProperties.get().get(
-                        FrameworkConstants.AUTHENTICATION_FRAMEWORK_FLOW) != null) {
-                    isAuthenticationFrameworkFlow = (boolean) IdentityUtil.threadLocalProperties.get().get(
-                            FrameworkConstants.AUTHENTICATION_FRAMEWORK_FLOW);
-                }
-                if (!isAuthenticationFrameworkFlow) {
-                    newClaims.put(FAILED_LOGIN_LOCKOUT_COUNT_CLAIM, "0");
-                }
                 IdentityUtil.threadLocalProperties.get().put(AccountConstants.ADMIN_INITIATED, false);
+            }
+            /*
+             * Reset the failed login lockout count on a successful login outside the authentication framework, when
+             * the account is being unlocked or is already unlocked. An admin unlock clears the lock and the unlock
+             * time but keeps this count, so the unlock branch above is not entered on the next login and the count
+             * would otherwise never be reset. Inside the authentication framework,
+             * PostAuthnFailedLockoutClaimHandler resets it once the whole flow succeeds.
+             */
+            if (!isAuthenticationFrameworkFlow && (isUserUnlockable ||
+                    (!Boolean.parseBoolean(accountLockClaim) && currentFailedLoginLockouts > 0))) {
+                newClaims.put(FAILED_LOGIN_LOCKOUT_COUNT_CLAIM, "0");
             }
             IdentityUtil.threadLocalProperties.get()
                     .put(AccountConstants.RESOLVED_FAILED_LOGIN_ATTEMPT_CLAIM, failedAttemptsClaim);
